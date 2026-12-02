@@ -1,0 +1,82 @@
+# Guardrail group "obsidian" with the three Unified Evaluation rails. Apply with: tfy apply -f obsidian-guardrail-group.yaml
+# Selectors for policies: obsidian/pre-tool, obsidian/post-tool, obsidian/prompt
+#
+# bearer_token is the Obsidian gateway token (an agent telemetry API token), never the
+# setup token. The wrapper forwards it to Obsidian as "Authorization: Bearer <token>".
+# Use a tfy-secret:// reference or paste the token in the UI. Never commit a real token.
+#
+# The gateway doesn't tell a custom guardrail which MCP tool or server a call is for, so
+# tool_name and target_service come from this config. Add one pre-tool and one post-tool
+# integration per tool that Obsidian policies key on (tool.tool_name), and pair each with a
+# policy scoped to <mcp-server-name>:<tool-name>. The integrations below named "pre-tool" and
+# "post-tool" are the whole-server fallback: tool_name is "unknown", so only policies on
+# tool.service, tool.params, tool.tool_response, the user and runtime_extension match.
+name: obsidian
+type: provider-account/guardrail-config-group
+integrations:
+  - name: pre-tool
+    type: integration/guardrail-config/custom
+    description: Obsidian PreToolUse evaluation for MCP tool calls (whole-server fallback)
+    target: request
+    operation: validate
+    enforcing_strategy: enforce_but_ignore_on_error
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Obsidian gateway token>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/mcp-pre-invoke
+      config:
+        obsidian_url: https://agent-guard.obsec.io
+        obsidian_timeout_ms: 4000
+        client_platform: truefoundry
+        target_service: <mcp-server-name>
+        on_not_evaluated: allow
+        # Only if the org registered a runtime extension. version is a string, exactly as Obsidian returned it.
+        # runtime_extension:
+        #   namespace: truefoundry.gateway
+        #   version: "1"
+        #   data: {environment: prod}
+  - name: pre-tool-bash
+    type: integration/guardrail-config/custom
+    description: Obsidian PreToolUse evaluation for the Bash tool on one MCP server
+    target: request
+    operation: validate
+    enforcing_strategy: enforce_but_ignore_on_error
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Obsidian gateway token>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/mcp-pre-invoke
+      config:
+        tool_name: Bash
+        target_service: <mcp-server-name>
+  - name: post-tool
+    type: integration/guardrail-config/custom
+    description: Obsidian PostToolUse evaluation for MCP tool results (whole-server fallback)
+    target: response
+    operation: validate
+    enforcing_strategy: enforce_but_ignore_on_error
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Obsidian gateway token>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/mcp-post-invoke
+      config:
+        obsidian_url: https://agent-guard.obsec.io
+        client_platform: truefoundry
+        target_service: <mcp-server-name>
+  - name: prompt
+    type: integration/guardrail-config/custom
+    description: Obsidian UserPromptSubmit evaluation for LLM requests
+    target: request
+    operation: validate
+    enforcing_strategy: enforce_but_ignore_on_error
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Obsidian gateway token>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/llm-input
+      config:
+        obsidian_url: https://agent-guard.obsec.io
+        client_platform: truefoundry
+        prompt_scope: last_user

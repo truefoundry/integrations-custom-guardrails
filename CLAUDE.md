@@ -21,6 +21,7 @@ tfy-custom-guardrails/
     ├── nemo/                                    NVIDIA NeMo Guardrails (example: LLM-judged)
     ├── guardrails-ai/                           Guardrails AI Hub validators (example: heuristic)
     ├── bigeye/                                  Bigeye Access Decision API (example: SaaS validate, MCP tool pre-invoke)
+    ├── obsidian/                                Obsidian Unified Evaluation (example: SaaS validate, MCP pre/post-invoke + LLM input)
     └── lasso-security/                          Lasso Security API v3 (example: SaaS validate + mutate)
 ```
 
@@ -155,6 +156,24 @@ Vendor gotchas:
 - **Host allowlist**: `BIGEYE_ALLOWED_HOSTS` (default `*.bigeye.com`), because the wrapper forwards the caller's key to `bigeye_url`.
 - **Never 429 or 503**: the gateway retries those, so Bigeye errors become 502 or 504.
 - **Policy mode** (`evaluate_policy: true`): Bigeye decides from policies only.
+
+### Obsidian (`integrations/obsidian/`)
+
+Three Validate rails that send one agent event to Obsidian Unified Evaluation (Early Access, US only) and enforce its `pass` / `warn` / `block` decision: MCP tool pre-invoke (`PreToolUse`), MCP tool post-invoke (`PostToolUse`) and LLM input (`UserPromptSubmit`). No output rail: Obsidian has no stage for model output. One SaaS round-trip per event; default timeout 4s.
+
+- **Endpoints**: `/health`, `/debug/loaded-config`, `POST /mcp-pre-invoke`, `POST /mcp-post-invoke`, `POST /llm-input`
+- **Tests**: 171 pytest with Obsidian mocked and outbound network blocked. **Not yet run against live Obsidian or a gateway.**
+- **Deploy**: `cd integrations/obsidian && .venv/bin/python deploy.py --wait`
+- **Repo docs**: `integrations/obsidian/{README.md, docs/DESIGN.md, docs/public-docs-*.md}`; gateway YAML in `integrations/obsidian/devtools/gateway-examples/`
+
+Vendor gotchas:
+- **The gateway doesn't send the MCP tool or server name to custom guardrails**, and Obsidian requires both (`tool_name`, `target_service`). The wrapper takes them from the guardrail Config JSON (`tool_name`, `target_service`), so tool-keyed policies need one config per `<server>:<tool>`. It never reads them from `context.metadata`: that is the caller's `X-TFY-METADATA`, so a caller could relabel a call.
+- **Auth**: the guardrail's Bearer token is the Obsidian *gateway* token, forwarded as `Authorization: Bearer`. The setup token (policies, registrations) never goes near the wrapper.
+- **Send your own `User-Agent`**: Obsidian's edge returns 403 (`1010`) to default client agents.
+- **Read `decision`, not the HTTP status.** `block` and any unknown value block; `warn` and `pass` allow. `pass` with no `evaluation_id` means "not evaluated" (`on_not_evaluated`, default allow).
+- **`client_platform` must not be a reserved name** (`mcp_gateway`, `cursor`, `claudecode`, `codex`, `copilot`, `copilot_studio`, `mcpguard`, `n8n`), or events go to that platform's policies.
+- **Runtime extension `version` is a string** (`"1"`); a number and `"1.0"` are both 400s. Never send `enrichment_extensions`.
+- **Post-invoke gets the tool result in both `requestBody` and `responseBody` and no arguments**, so `PostToolUse` has no `args`.
 
 ## Reusable skill
 

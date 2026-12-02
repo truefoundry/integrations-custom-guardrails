@@ -177,3 +177,7 @@ Protobuf-backed vendor APIs omit enum fields set to their default (usually `*_UN
 ### G32. PRs get Datadog static analysis, and every thread must be resolved before merge
 
 The org ruleset on `main` requires all review threads resolved. The Datadog bot flags Dockerfiles that run as root, lack a `HEALTHCHECK`, keep pip caches, install unpinned tools or call `useradd` without `--no-log-init`; parameters typed `Any` (use `object` and narrow with `isinstance`); reassigned parameters; `except ...: pass`; and string concatenation where an f-string fits. Build these in from the start (the Dockerfile in `wrapper-architecture.md` does), and check each finding before fixing it: some are false positives, such as a pip-cache finding when `PIP_NO_CACHE_DIR=1` is already set.
+
+### G33. The custom guardrail plugin doesn't forward the MCP tool or server name
+
+If the vendor's API requires a tool name, there is nothing on the wire to take it from: `requestBody` is the arguments (pre) or the result (post), and `context.metadata` is the caller's `X-TFY-METADATA`. Take it from the guardrail Config JSON, one config per `<server>:<tool>` policy, and report the source (`config` or `default`) on the trace so a rail quietly sending a placeholder is visible. Don't read it from caller metadata. See `gateway-contract.md` "MCP tool pre-invoke" and `integrations/obsidian/`.

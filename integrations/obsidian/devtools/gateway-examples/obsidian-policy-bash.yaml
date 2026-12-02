@@ -1,0 +1,17 @@
+# One tool on one MCP server. The gateway matches mcpServers against both "<server>" and
+# "<server>:<tool>", and the config obsidian/pre-tool-bash sets tool_name to Bash, which is the
+# only way the tool name reaches Obsidian. Use this shape for policies that key on
+# tool.tool_name. Apply with: tfy apply -f obsidian-policy-bash.yaml
+type: gateway-guardrails-config
+name: obsidian-bash
+when:
+  target:
+    operator: or
+    conditions:
+      mcpServers:
+        condition: in
+        values: ["<mcp-server-name>:Bash"]
+llm_input_guardrails: []
+llm_output_guardrails: []
+mcp_tool_pre_invoke_guardrails: [obsidian/pre-tool-bash]
+mcp_tool_post_invoke_guardrails: []
