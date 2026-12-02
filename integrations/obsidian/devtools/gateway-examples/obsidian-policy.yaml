@@ -1,0 +1,20 @@
+# Runs Obsidian before and after every tool call on one MCP server.
+# Omitted conditions (mcpTools, model, subjects) count as a match, so listing only
+# mcpServers covers every tool on that server. The whole-server configs send tool_name
+# "unknown", so Obsidian policies that key on tool.tool_name don't match; use
+# obsidian-policy-bash.yaml (one tool, its own config) for those.
+# Apply with: tfy apply -f obsidian-policy.yaml
+type: gateway-guardrails-config
+name: obsidian-unified-evaluation
+when:
+  target:
+    operator: or
+    conditions:
+      mcpServers:
+        condition: in
+        values: [<mcp-server-name>]
+llm_input_guardrails: []
+llm_output_guardrails: []
+mcp_tool_pre_invoke_guardrails: [obsidian/pre-tool]
+mcp_tool_post_invoke_guardrails: [obsidian/post-tool]
+custom_error_message: "Obsidian blocked this action under a Realtime Enforcement policy. Don't retry the same call. Tell the user what you tried to do and ask how to proceed."

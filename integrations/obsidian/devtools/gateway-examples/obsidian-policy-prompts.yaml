@@ -1,0 +1,15 @@
+# User prompts sent to one model. Obsidian has no stage for model output, so there is no
+# llm_output rail. Apply with: tfy apply -f obsidian-policy-prompts.yaml
+type: gateway-guardrails-config
+name: obsidian-prompts
+when:
+  target:
+    operator: or
+    conditions:
+      model:
+        condition: in
+        values: [<model-name>]
+llm_input_guardrails: [obsidian/prompt]
+llm_output_guardrails: []
+mcp_tool_pre_invoke_guardrails: []
+mcp_tool_post_invoke_guardrails: []

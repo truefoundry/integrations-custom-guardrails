@@ -58,6 +58,8 @@ Source: `src/mcpGateway/hooks/guardrailsHook.ts`. Verified end to end with `inte
 - **`requestBody` is the tool's raw arguments** (JSON-RPC `params.arguments`), e.g. `{"query": "SELECT ..."}`. There are no `messages`. The tool name isn't in the body, so scope a rail to one tool through the policy (below), not the payload.
 - **`context` is looser than on LLM hooks.** `metadata` values aren't guaranteed to be strings, and a top-level `context.claims` (verified JWT claims) can appear. The canonical `RequestContext` (`metadata: dict[str, str]`) can reject these payloads with 422; put a lenient model in a separate `mcp_entities.py` and keep `entities.py` identical to `_template`.
 - `config` has the same nested shape as on LLM hooks.
+- **The tool and server name are not on the wire.** `guardrailsHook.ts` puts `tool_name`, `mcp_server_name` and `tool_call_id` on the span, and native plugins (Noma, Cedar, CrowdStrike) read them there, but `plugins/custom/guard.ts` sends only `{user, metadata: parameters.metadata, claims}`. `parameters.metadata` is the caller's `X-TFY-METADATA`, so it is caller-controlled: don't read a security-relevant tool name from it. A vendor that needs the tool name takes it from the guardrail Config JSON, which pairs with a `<server>:<tool>` policy (`integrations/obsidian/`).
+- **`context.user` is richer than `{subjectId, subjectType, subjectSlug}`.** `guardrailProviderHelpers.ts` also sends `tenantName`, `teams`, `roles`, `subjectPatName`, `subjectPatOwnedByTeam`, `emailForExternalIdentity` and `subjectExternalIdentitySlug`.
 - **The tool waits for every Validate verdict.** `verdict: false` means the tool never runs. With `Operation: Mutate`, `result` replaces the tool arguments.
 
 Attach the rail with a guardrail policy, not the `X-TFY-GUARDRAILS` header. The gateway matches `mcpServers` against both `<server>` and `<server>:<tool>`:
@@ -75,7 +77,16 @@ when:
 mcp_tool_pre_invoke_guardrails: [<group>/<config>]
 ```
 
-`integrations/bigeye/devtools/gateway-examples/` has full YAML for a group, a policy and an MCP server registration. No integration here exercises `mcp_tool_post_invoke` yet; read the source before building one.
+`integrations/bigeye/devtools/gateway-examples/` has full YAML for a group, a policy and an MCP server registration.
+
+### MCP tool post-invoke (`mcp_tool_post_invoke` hook)
+
+Read from `guardrailsHook.ts` and `guard.ts`; `integrations/obsidian/` implements it against a mocked vendor, not yet on a live gateway.
+
+- The post hook's span is created with the tool result as `requestParams` and the same result as the response, and the custom plugin treats it as an output hook. So `requestBody` and `responseBody` both hold the MCP result (`{content: [...], isError}`), and **no arguments are sent**. Prefer `responseBody`, fall back to `requestBody`.
+- The tool and server name are absent here too. `tool_call_id` is shared between the pre and post spans inside the gateway but isn't forwarded, so a wrapper can't join the two calls.
+- `verdict: false` makes the gateway drop the result and return an MCP guardrail error. On the streaming path each `result` event is checked.
+- Attach it with `mcp_tool_post_invoke_guardrails: [<group>/<config>]` in the same guardrail policy as the pre-invoke rail.
 
 ### Auth
 
