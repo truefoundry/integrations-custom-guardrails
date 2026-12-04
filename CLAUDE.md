@@ -1,6 +1,6 @@
 # Working dir context — tfy-custom-guardrails
 
-Monorepo for TrueFoundry AI Gateway custom-guardrail integrations. Each `integrations/<vendor>/` is an independently-deployable FastAPI service that conforms to the gateway's [`docs/gateway-contract.md`](docs/gateway-contract.md). Three integrations ship in the repo today: `integrations/nemo/` (LLM-judged), `integrations/guardrails-ai/` (local heuristic validators), and `integrations/lasso-security/` (Lasso Security SaaS classify + classifix).
+Monorepo for TrueFoundry AI Gateway custom-guardrail integrations. Each `integrations/<vendor>/` is an independently-deployable FastAPI service that conforms to the gateway's [`docs/gateway-contract.md`](docs/gateway-contract.md). Three reference integrations are described below: `integrations/nemo/` (LLM-judged), `integrations/guardrails-ai/` (local heuristic validators), and `integrations/lasso-security/` (Lasso Security SaaS classify + classifix), plus `integrations/bigeye/` and `integrations/infertrail/`.
 
 This file is the **starting point** for any Claude Code session opened in this directory. Inline facts below cover the common questions; cross-refs link to deep material.
 
@@ -21,6 +21,7 @@ tfy-custom-guardrails/
     ├── nemo/                                    NVIDIA NeMo Guardrails (example: LLM-judged)
     ├── guardrails-ai/                           Guardrails AI Hub validators (example: heuristic)
     ├── bigeye/                                  Bigeye Access Decision API (example: SaaS validate, MCP tool pre-invoke)
+    ├── infertrail/                              Infertrail account scoring (example: SaaS validate, metadata only, LLM input)
     └── lasso-security/                          Lasso Security API v3 (example: SaaS validate + mutate)
 ```
 
@@ -155,6 +156,25 @@ Vendor gotchas:
 - **Host allowlist**: `BIGEYE_ALLOWED_HOSTS` (default `*.bigeye.com`), because the wrapper forwards the caller's key to `bigeye_url`.
 - **Never 429 or 503**: the gateway retries those, so Bigeye errors become 502 or 504.
 - **Policy mode** (`evaluate_policy: true`): Bigeye decides from policies only.
+
+### Infertrail (`integrations/infertrail/`)
+
+One LLM input rail that asks Infertrail's Scoring API (`POST /v1/score`) whether the calling account is abusing the gateway (stolen keys, trial abuse, spend spikes, resale). Validate only. Scores account behaviour from metadata, so **no prompt text ever leaves the wrapper**. Usage reaches Infertrail through an Infertrail-owned OTEL converter, not through this wrapper (there is no output rail). One SaaS round-trip per request; default timeout 2s.
+
+- **Endpoints**: `/health`, `/debug/loaded-config`, `POST /score-input`
+- **Hook**: `llm_input_guardrails`
+- **Tests**: 237 pytest with Infertrail mocked and outbound network blocked. **Not yet run against live Infertrail or a gateway** (no dev API key yet).
+- **Deploy**: `cd integrations/infertrail && .venv/bin/python deploy.py --wait`
+- **Repo docs**: `integrations/infertrail/{README.md, docs/DESIGN.md, docs/public-docs-infertrail.md}`; gateway YAML in `integrations/infertrail/devtools/gateway-examples/`
+
+Vendor gotchas:
+- **Auth**: the guardrail's Bearer token is the Infertrail API key, forwarded as `Authorization: Bearer <key>`. Host allowlist `INFERTRAIL_ALLOWED_HOSTS` (default `api.infertrail.com,api.dev.infertrail.com`).
+- **Only `blocked: true` blocks.** `score`, `tier` and `reasons` are advisory and go on the trace; the wrapper applies no threshold.
+- **The request body is an allowlist**: `account_id` plus optional `request.{ip, user_agent, model_requested, estimated_prompt_tokens}`. Infertrail 400s on specific content fields, so never forward the gateway payload. IP and user agent are opt-in (metadata keys): the gateway doesn't know them, and an IP address is personal data.
+- **Account id has to match Infertrail's OTEL converter.** Metadata key `end_user_id` first, else gateway `subjectId`. OTLP `tfy.request.created_by_subject` is a JSON **string**. `X-TFY-METADATA` is caller-controlled, so set it from the backend.
+- **Pass and log on errors**: timeout, unreachable, 5xx, 429 and an unusable body allow with `scored: false` (`on_error: allow`). A rejected key or body (401, 403, 400) always returns 502 so it is visible.
+- **Never 429 or 503**: the gateway retries those, so Infertrail errors become 502 or 504.
+- **Parallel execution must be off to enforce.** `enable_parallel_execution` is on by default; run `audit` first, then `enforce_but_ignore_on_error` with it off.
 
 ## Reusable skill
 

@@ -1,0 +1,40 @@
+# Guardrail group "infertrail" with the one score-input rail. Apply with: tfy apply -f infertrail-guardrail-group.yaml
+# Selector for policies and the X-TFY-GUARDRAILS header: infertrail/score-input
+#
+# bearer_token is the Infertrail API key. The wrapper forwards it to Infertrail as
+# "Authorization: Bearer <key>" and stores nothing. Use a tfy-secret:// reference or paste
+# the key in the UI. Never commit a real key.
+#
+# enforcing_strategy: start with audit so a score never blocks while you watch the traces,
+# then switch to enforce_but_ignore_on_error. Under enforce_but_ignore_on_error a rejected key
+# (HTTP 502 from the wrapper) lets the request through and shows as ignored_error on the trace,
+# so check traces after switching rather than trusting that requests succeed.
+#
+# For blocks to take effect before the model runs, turn off "Run Guardrails in Parallel with
+# Model Request" in the tenant's guardrail settings (enable_parallel_execution: false), or send
+# the x-tfy-guardrails header to override it per request.
+name: infertrail
+type: provider-account/guardrail-config-group
+integrations:
+  - name: score-input
+    type: integration/guardrail-config/custom
+    description: Infertrail account risk score on LLM input (metadata only, no prompt content)
+    target: request
+    operation: validate
+    enforcing_strategy: audit
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Infertrail API key>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/score-input
+      config:
+        infertrail_url: https://api.dev.infertrail.com   # production: https://api.infertrail.com
+        infertrail_timeout_ms: 2000
+        # Same value Infertrail's OTEL converter uses as the account. The app sets this key in X-TFY-METADATA;
+        # without it the wrapper falls back to the gateway subject (account_id_from).
+        account_id_metadata_key: end_user_id
+        account_id_from: subject_id        # or subject_slug (an email for users)
+        on_error: allow                    # pass and log when Infertrail times out or fails; "error" to let the strategy decide
+        # Opt in only if the app puts these in X-TFY-METADATA. An IP address is personal data.
+        # ip_metadata_key: client_ip
+        # user_agent_metadata_key: client_user_agent

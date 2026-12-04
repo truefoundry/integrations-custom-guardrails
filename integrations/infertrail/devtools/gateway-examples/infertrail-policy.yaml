@@ -1,0 +1,18 @@
+# Scores every LLM request on one model with Infertrail before it runs.
+# Omitted conditions count as a match, so listing only models covers every caller of that model;
+# drop the "when" block's model condition to cover the whole tenant.
+# Apply with: tfy apply -f infertrail-policy.yaml
+type: gateway-guardrails-config
+name: infertrail-account-scoring
+when:
+  target:
+    operator: or
+    conditions:
+      model:
+        condition: in
+        values: [<provider-account>/<model-name>]
+llm_input_guardrails: [infertrail/score-input]
+llm_output_guardrails: []
+mcp_tool_pre_invoke_guardrails: []
+mcp_tool_post_invoke_guardrails: []
+custom_error_message: "This account is blocked by an Infertrail control (a manual block or a spend cap). Contact your administrator."
