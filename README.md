@@ -22,6 +22,7 @@ Each `integrations/<vendor>/` directory is a standard FastAPI Docker container t
 | [`integrations/verra/`](integrations/verra/) | [Verra](https://helloverra.com) managed AI governance (SaaS validate + mutate) | `/scan-input`, `/redact-input`, `/scan-output`, `/redact-output` |
 | [`integrations/hiddenlayer/`](integrations/hiddenlayer/) | [HiddenLayer AISec](https://hiddenlayer.com) Detection v2 API (validate + inline redact) | `/validate-input`, `/validate-output`, `/redact-input`, `/redact-output` |
 | [`integrations/bigeye/`](integrations/bigeye/) | [Bigeye Access Decision API](https://docs.bigeye.com/docs/access-decision-api) (SaaS validate; MCP tool pre-invoke) | `/mcp-pre-invoke` |
+| [`integrations/infertrail/`](integrations/infertrail/) | [Infertrail](https://infertrail.com) account abuse scoring (SaaS validate; metadata only, LLM input) | `/score-input` |
 
 Each integration ships with its own `deploy.py` (a TrueFoundry Python SDK example) that prints the resolved public URL after a successful run. Use it as-is, swap it for your own deploy step (ECS task, Cloud Run service, Kubernetes manifest, etc.), or skip it entirely — the URL is what matters, not the hosting path.
 
@@ -49,6 +50,7 @@ tfy-custom-guardrails/
     ├── arthur-ai/                  Arthur GenAI Engine validate API wrapper (SaaS)
     ├── verra/                      Verra managed AI governance wrapper (SaaS)
     ├── bigeye/                     Bigeye Access Decision wrapper for MCP tool calls (SaaS)
+    ├── infertrail/                 Infertrail account scoring wrapper (SaaS, metadata only)
     └── hiddenlayer/                HiddenLayer AISec Runtime Security wrapper (SaaS)
 ```
 
