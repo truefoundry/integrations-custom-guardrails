@@ -1,0 +1,17 @@
+# Runs Purview DLP on prompts and responses for one model. Omitted conditions count as a match, so listing only
+# models covers every caller of that model; drop the model condition to cover the whole tenant.
+# Apply with: tfy apply -f purview-policy.yaml
+type: gateway-guardrails-config
+name: purview-dlp
+when:
+  target:
+    operator: or
+    conditions:
+      model:
+        condition: in
+        values: [<provider-account>/<model-name>]
+llm_input_guardrails: [purview/dlp-input]
+llm_output_guardrails: [purview/dlp-output]
+mcp_tool_pre_invoke_guardrails: []
+mcp_tool_post_invoke_guardrails: []
+custom_error_message: "This request was blocked by your organisation's Microsoft Purview data loss prevention policy."

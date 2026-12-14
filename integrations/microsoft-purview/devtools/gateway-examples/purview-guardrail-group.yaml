@@ -1,0 +1,55 @@
+# Guardrail group "purview" with an input and an output DLP rail. Apply with: tfy apply -f purview-guardrail-group.yaml
+# Selectors for policies and the X-TFY-GUARDRAILS header: purview/dlp-input, purview/dlp-output
+#
+# bearer_token is the Entra app registration's client secret VALUE (not its secret id). The wrapper exchanges it,
+# with tenant_id and client_id below, for an app-only Graph token and stores nothing. Use a tfy-secret:// reference
+# or paste it in the UI. Never commit a real secret.
+#
+# The app registration needs Graph application permissions Content.Process.All, ProtectionScopes.Compute.All and
+# User.Read.All with admin consent. Each user evaluated needs an E5 or E5 Compliance licence, Purview pay-as-you-go
+# billing must be on, and a DLP policy must target this client id (devtools/create-dlp-policy.ps1).
+#
+# enforcing_strategy: start with audit and watch the traces, then enforce_but_ignore_on_error. Under that strategy a
+# Purview outage (HTTP 502/504 from the wrapper) lets the request through as ignored_error; use enforce to fail closed.
+# For input blocks to take effect before the model runs, turn off "Run Guardrails in Parallel with Model Request".
+name: purview
+type: provider-account/guardrail-config-group
+integrations:
+  - name: dlp-input
+    type: integration/guardrail-config/custom
+    description: Microsoft Purview DLP on prompts (Purview activity uploadText)
+    target: request
+    operation: validate
+    enforcing_strategy: audit
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Entra client secret>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/dlp-input
+      config:
+        tenant_id: <entra-tenant-id>
+        client_id: <entra-app-client-id>
+        app_name: TrueFoundry AI Gateway       # shown in Purview activity explorer
+        timeout_ms: 4000                       # the gateway allows a custom guardrail 5000 ms in total
+        scan: all                              # or last_user: only the newest user message
+        # Service traffic with no human user: a sponsor user's object id, or a metadata key the backend sets.
+        # default_user_id: <entra-object-id>
+        # user_id_metadata_key: end_user_email
+        on_unresolved_user: error              # error | block | allow
+  - name: dlp-output
+    type: integration/guardrail-config/custom
+    description: Microsoft Purview DLP on model responses (Purview activity downloadText)
+    target: response
+    operation: validate
+    enforcing_strategy: audit
+    auth_data:
+      type: bearer-auth
+      bearer_token: <tfy-secret://... reference to the Entra client secret>
+    config:
+      url: https://<wrapper-host>/<wrapper-path>/dlp-output
+      config:
+        tenant_id: <entra-tenant-id>
+        client_id: <entra-app-client-id>
+        app_name: TrueFoundry AI Gateway
+        timeout_ms: 4000
+        on_unresolved_user: error
