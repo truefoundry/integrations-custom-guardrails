@@ -159,10 +159,20 @@ class Harness:
         return self.fake.get("/_fake/stats").json()
 
 
+REWRITTEN_BY_CLOUDFLARE: list[int] = []
+
+
 def expect(response: httpx.Response, status: int = 200, **fields: object) -> Optional[str]:
-    """None when the response matches; otherwise a one-line reason. ``purview__x`` checks the summary."""
+    """None when the response matches; otherwise a one-line reason. ``purview__x`` checks the summary.
+
+    Behind a Cloudflare tunnel a 502/504 body is replaced with an HTML page: the status is still
+    checked, the error code cannot be, and the run summary says how often that happened.
+    """
     if response.status_code != status:
         return f"HTTP {response.status_code} (wanted {status}): {response.text[:200]}"
+    if "text/html" in response.headers.get("content-type", "") and "cloudflare" in response.text.lower():
+        REWRITTEN_BY_CLOUDFLARE.append(status)
+        return None
     body = response.json()
     for key, wanted in fields.items():
         source, _, name = key.partition("__")
@@ -457,8 +467,13 @@ def main() -> int:
         warm = sorted(harness.latencies_ms)
         print(
             f"\n{len(CASES)} cases, {failures} failed. Wrapper round-trip median {statistics.median(warm):.0f} ms "
-            f"over {len(warm)} calls (local fake Graph, so this is wrapper overhead only)."
+            f"over {len(warm)} calls (fake Graph, so this is the wrapper plus the network path to it)."
         )
+        if REWRITTEN_BY_CLOUDFLARE:
+            print(
+                f"{len(REWRITTEN_BY_CLOUDFLARE)} error responses were rewritten by Cloudflare: status checked, "
+                "error code not visible. Run against the wrapper directly to check codes."
+            )
         if wrapper_log:
             print(f"Logs: {wrapper_log}")
         return 1 if failures else 0

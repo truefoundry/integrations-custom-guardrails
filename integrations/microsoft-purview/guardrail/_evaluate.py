@@ -29,11 +29,12 @@ from guardrail._graph_client import (
     cached_scopes,
     compute_scopes,
     forget_scopes,
+    forget_token,
     process_content,
     resolve_object_id,
     store_scopes,
 )
-from guardrail._identity import resolve_user
+from guardrail._identity import UserRef, resolve_user
 from guardrail._purview import (
     ACTIVITIES,
     combine_actions,
@@ -47,6 +48,10 @@ from guardrail._settings import Endpoints, Settings, endpoints
 log = logging.getLogger("purview-guardrails-tfy")
 
 BACKGROUND_TIMEOUT_MS = 10_000
+# A cached token Graph rejects is dropped. Only a 401 is retried at once: a 403 usually means a missing
+# permission, but after admin consent a new token carries the new roles, so the next request gets one.
+STALE_TOKEN_CODES = ("unauthorized", "forbidden")
+RETRY_WITH_NEW_TOKEN_CODE = "unauthorized"
 _background: set = set()
 
 
@@ -66,6 +71,18 @@ class _Evaluation:
         self.summary["reason"] = reason
         self.summary["latency_ms"] = int((time.monotonic() - self.started) * 1000)
         return Outcome(verdict=verdict, message=None if verdict else message, summary=self.summary)
+
+
+@dataclass(frozen=True)
+class _Call:
+    run: _Evaluation
+    activity: str
+    user_ref: UserRef
+    body: dict
+    settings: Settings
+    creds: Credentials
+    endpoints: Endpoints
+    deadline: Deadline
 
 
 def _unresolved(run: _Evaluation, settings: Settings, detail: str) -> Outcome:
@@ -157,22 +174,42 @@ async def evaluate(
         return _unresolved(run, settings, "no usable Microsoft Entra user on this request")
     run.summary["user_source"] = user_ref.source
 
-    endpoints_ = endpoints()
-    creds = Credentials(settings.tenant_id, settings.client_id, client_secret)
-    deadline = Deadline(settings.timeout_ms)
-    token = await access_token(creds, endpoints_, deadline)
-    object_id = await resolve_object_id(user_ref, creds, token, endpoints_, deadline)
-    if object_id is None:
-        return _unresolved(run, settings, f"the {user_ref.source} user was not found in the Entra tenant")
-
     correlation_id = (metadata or {}).get(settings.correlation_id_metadata_key) if settings.correlation_id_metadata_key else None
-    body = process_content_body(
-        text=text,
-        direction=direction,
-        app_name=settings.app_name,
-        client_id=settings.client_id,
-        correlation_id=correlation_id,
+    call = _Call(
+        run=run,
+        activity=activity,
+        user_ref=user_ref,
+        body=process_content_body(
+            text=text,
+            direction=direction,
+            app_name=settings.app_name,
+            client_id=settings.client_id,
+            correlation_id=correlation_id,
+        ),
+        settings=settings,
+        creds=Credentials(settings.tenant_id, settings.client_id, client_secret),
+        endpoints=endpoints(),
+        deadline=Deadline(settings.timeout_ms),
     )
+    token = await access_token(call.creds, call.endpoints, call.deadline)
+    try:
+        return await _evaluate_with_token(call, token)
+    except WrapperError as exc:
+        if exc.code not in STALE_TOKEN_CODES:
+            raise
+        forget_token(call.creds, call.endpoints)
+        if exc.code != RETRY_WITH_NEW_TOKEN_CODE:
+            raise
+    log.info("Graph rejected the cached token; retrying once with a new token")
+    return await _evaluate_with_token(call, await access_token(call.creds, call.endpoints, call.deadline))
+
+
+async def _evaluate_with_token(call: _Call, token: str) -> Outcome:
+    run, settings, creds, endpoints_, deadline = call.run, call.settings, call.creds, call.endpoints, call.deadline
+    activity, body = call.activity, call.body
+    object_id = await resolve_object_id(call.user_ref, creds, token, endpoints_, deadline)
+    if object_id is None:
+        return _unresolved(run, settings, f"the {call.user_ref.source} user was not found in the Entra tenant")
 
     scopes = cached_scopes(creds, endpoints_, object_id)
     if scopes is None:

@@ -498,6 +498,23 @@ def test_missing_permission_is_502_forbidden(client: TestClient, fake: FakeState
     assert "Insufficient privileges" in response.json()["detail"]
 
 
+def test_token_rejected_by_graph_is_replaced_and_retried(client: TestClient, fake: FakeState) -> None:
+    assert post_input(client, input_body()).status_code == 200
+    fake.tokens.clear()
+    response = post_input(client, input_body())
+    assert response.status_code == 200
+    assert response.json()["verdict"] is True
+    assert fake.calls["token"] == 2
+
+
+def test_token_from_before_admin_consent_is_replaced_on_next_request(client: TestClient, fake: FakeState) -> None:
+    fake.roles = {"User.Read.All", "ProtectionScopes.Compute.All"}
+    assert post_input(client, input_body()).json()["code"] == "forbidden"
+    fake.roles = {"User.Read.All", "ProtectionScopes.Compute.All", "Content.Process.All"}
+    assert post_input(client, input_body()).status_code == 200
+    assert fake.calls["token"] == 2
+
+
 def test_processing_errors_never_look_like_an_allow(client: TestClient, fake: FakeState) -> None:
     add_fault(
         fake,

@@ -18,6 +18,8 @@ Purview needs per-user evaluation, a client-credentials token, scope caching wit
 - **No `contentActivities` audit call** when no scope applies. Microsoft's client sends one for audit, but its body shape is not documented clearly enough to send blind.
 - **No partial evaluation.** Content over `max_content_chars` is blocked (or 413), never truncated and approved on a prefix.
 - **httpx request logging is off**, because the user lookup URL contains the UPN.
+- **A cached token Graph rejects is dropped.** On 401 the wrapper fetches a new token and retries once. On 403 it drops the token and returns `forbidden`, so admin consent granted after the token was issued works on the next request instead of after the token's hour.
+- **No setuptools in the image.** It is only needed to install packages and carries its own CVEs. The build also upgrades Debian packages so fixed CVEs in the base image are picked up.
 
 ## Failure modes
 
@@ -35,7 +37,9 @@ Purview needs per-user evaluation, a client-credentials token, scope caching wit
 
 - Gateway payload shape and `context.user` fields, from `tfy-llm-gateway` (`plugins/custom/guard.ts`, `createCustomGuardrailCheck`).
 - Graph request and response shapes, from Microsoft Learn and the `agent-framework-purview` and LiteLLM source.
-- Wrapper behaviour: 75 unit tests and 31 end-to-end cases against the fake Graph, as local processes and as Docker containers.
+- Wrapper behaviour: 77 unit tests and 31 end-to-end cases against the fake Graph, as local processes, as Docker containers and through a Cloudflare tunnel.
+- Infra, on colima with the hardened run flags in the README: security checks (`devtools/public_url_check.py`) through the tunnel; 2000 requests at concurrency 50 with p99 under 200 ms and about 45 MiB of memory; no dropped requests on `docker stop`; restart after a crash and a 0.2 s gap when swapping containers behind the tunnel; 502 `unreachable` in under 100 ms when Graph is down, with `/health` still up. Egress from the hardened container to real Entra was confirmed (AADSTS90002 for a random tenant).
+- Image scan (Trivy, HIGH and CRITICAL): no findings in Python packages; the remaining Debian findings have no fixed version yet.
 
 ## Not yet proven against a real tenant
 

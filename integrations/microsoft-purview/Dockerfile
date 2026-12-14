@@ -6,11 +6,15 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends curl bash \
  && rm -rf /var/lib/apt/lists/*
 
+# setuptools is install-time tooling with its own CVEs (vendored wheel, jaraco.context); nothing imports it at runtime.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+ && pip uninstall -y setuptools \
+ && /usr/local/bin/python3 -m pip uninstall -y setuptools
 
 COPY . .
 

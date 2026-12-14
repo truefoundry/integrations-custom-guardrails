@@ -290,6 +290,10 @@ async def access_token(creds: Credentials, endpoints: Endpoints, deadline: Deadl
     return token
 
 
+def forget_token(creds: Credentials, endpoints: Endpoints) -> None:
+    _tokens.pop(creds.token_key(endpoints))
+
+
 def _graph_headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}", "client-request-id": str(uuid.uuid4())}
 

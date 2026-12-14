@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 .env
+.env.*
 .git/
 .gitignore
 .pytest_cache/

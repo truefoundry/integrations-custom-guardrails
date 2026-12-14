@@ -162,7 +162,7 @@ Vendor gotchas:
 Input and output rails that send prompt and response text to Purview's API for custom AI apps (Graph `processContent`, activities `uploadText` / `downloadText`). Purview's DLP policies decide; blocks on `restrictAccess` + `restrictionAction: block` or `blockAccess`. Validate only.
 
 - **Endpoints**: `/health`, `/debug/loaded-config`, `POST /dlp-input`, `POST /dlp-output`
-- **Tests**: 75 pytest plus `devtools/local_wrapper_check.py` (31 gateway-shaped cases against `devtools/fake_graph.py`, as processes or containers). **Not yet run against a real tenant.** `devtools/check_purview.py` diagnoses a live tenant step by step.
+- **Tests**: 77 pytest plus `devtools/local_wrapper_check.py` (31 gateway-shaped cases against `devtools/fake_graph.py`, as processes, containers or through a tunnel) and `devtools/public_url_check.py` (security and load checks against a public URL). **Not yet run against a real tenant.** `devtools/check_purview.py` diagnoses a live tenant step by step.
 - **Deploy**: `cd integrations/microsoft-purview && .venv/bin/python deploy.py --wait`
 - **Repo docs**: `integrations/microsoft-purview/{README.md, docs/DESIGN.md}`; gateway YAML and the DLP policy PowerShell in `devtools/`
 

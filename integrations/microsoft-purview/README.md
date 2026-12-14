@@ -119,10 +119,26 @@ docker network create purview-check
 docker run -d --name fake-graph --network purview-check -p 19000:9000 -v "$PWD/devtools:/app/devtools:ro" \
   purview-guardrails-tfy:local uvicorn devtools.fake_graph:app --host 0.0.0.0 --port 9000
 docker run -d --name purview-wrapper --network purview-check -p 18000:8000 \
+  --read-only --tmpfs /tmp:rw,size=16m --cap-drop ALL --security-opt no-new-privileges \
+  --memory 512m --cpus 1 --pids-limit 128 --restart unless-stopped \
   -e PURVIEW_LOGIN_URL=http://fake-graph:9000 -e PURVIEW_GRAPH_URL=http://fake-graph:9000/v1.0 \
   -e PURVIEW_ALLOW_INSECURE_URLS=true purview-guardrails-tfy:local
 .venv/bin/python devtools/local_wrapper_check.py --wrapper-url http://127.0.0.1:18000 --fake-graph-url http://127.0.0.1:19000
 ```
+
+The end-to-end cases expect cold caches, so restart both containers before running them a second time.
+
+## Behind a public URL
+
+```bash
+cloudflared tunnel --url http://localhost:18000
+.venv/bin/python devtools/local_wrapper_check.py --wrapper-url https://<name>.trycloudflare.com --fake-graph-url http://127.0.0.1:19000
+.venv/bin/python devtools/public_url_check.py --wrapper-url https://<name>.trycloudflare.com --backend fake
+```
+
+`public_url_check.py` checks TLS and the https redirect, bearer handling, that 422s don't echo the body, endpoint and identity injection, the route surface, a 5 MB body and a concurrent load run with verdicts checked. Use `--backend real` for a wrapper pointed at real Microsoft without credentials; it then expects Entra to reject a random tenant.
+
+Cloudflare tunnels replace 502 and 504 bodies with an HTML error page, so the gateway trace shows the status but not the wrapper's `code` or `detail`. Read the wrapper log for those.
 
 ## Against a real tenant from a laptop
 
