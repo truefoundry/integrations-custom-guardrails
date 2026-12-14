@@ -21,6 +21,7 @@ tfy-custom-guardrails/
     ├── nemo/                                    NVIDIA NeMo Guardrails (example: LLM-judged)
     ├── guardrails-ai/                           Guardrails AI Hub validators (example: heuristic)
     ├── bigeye/                                  Bigeye Access Decision API (example: SaaS validate, MCP tool pre-invoke)
+    ├── microsoft-purview/                       Microsoft Purview DLP (example: SaaS validate, LLM input + output)
     └── lasso-security/                          Lasso Security API v3 (example: SaaS validate + mutate)
 ```
 
@@ -155,6 +156,22 @@ Vendor gotchas:
 - **Host allowlist**: `BIGEYE_ALLOWED_HOSTS` (default `*.bigeye.com`), because the wrapper forwards the caller's key to `bigeye_url`.
 - **Never 429 or 503**: the gateway retries those, so Bigeye errors become 502 or 504.
 - **Policy mode** (`evaluate_policy: true`): Bigeye decides from policies only.
+
+### Microsoft Purview DLP (`integrations/microsoft-purview/`)
+
+Input and output rails that send prompt and response text to Purview's API for custom AI apps (Graph `processContent`, activities `uploadText` / `downloadText`). Purview's DLP policies decide; blocks on `restrictAccess` + `restrictionAction: block` or `blockAccess`. Validate only.
+
+- **Endpoints**: `/health`, `/debug/loaded-config`, `POST /dlp-input`, `POST /dlp-output`
+- **Tests**: 77 pytest plus `devtools/local_wrapper_check.py` (31 gateway-shaped cases against `devtools/fake_graph.py`, as processes, containers or through a tunnel) and `devtools/public_url_check.py` (security and load checks against a public URL). **Not yet run against a real tenant.** `devtools/check_purview.py` diagnoses a live tenant step by step.
+- **Deploy**: `cd integrations/microsoft-purview && .venv/bin/python deploy.py --wait`
+- **Repo docs**: `integrations/microsoft-purview/{README.md, docs/DESIGN.md}`; gateway YAML and the DLP policy PowerShell in `devtools/`
+
+Vendor gotchas:
+- **Auth**: Bearer token = Entra client secret value; `tenant_id` / `client_id` in Config JSON. Login and Graph URLs only from service env, so the secret can't be redirected.
+- **Tenant needs**: Graph app permissions `Content.Process.All`, `ProtectionScopes.Compute.All`, `User.Read.All` with admin consent; E5 / E5 Compliance licence per user (else 401 `InsufficientServicePlans`); Purview pay-as-you-go billing (else 402); a DLP policy with `EnforcementPlanes Application` targeting the client id, created in PowerShell, ~1h to apply.
+- **Per-user API**: every call needs an Entra user. `subjectSlug` (human) > `emailForExternalIdentity` > opt-in metadata key > `default_user_id`.
+- **`processingErrors` with HTTP 200** must be an error: Graph returns empty `policyActions` alongside them. `contentEntries[].name` is required.
+- **No match detail**: Purview doesn't say which sensitive type matched, so block messages are generic.
 
 ## Reusable skill
 
