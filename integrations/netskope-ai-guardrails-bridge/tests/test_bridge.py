@@ -214,7 +214,7 @@ def test_logs_never_contain_the_token_or_the_prompt(caplog):
         ({"NETSKOPE_APPLIANCE_URL": "http://guardrails.example.internal"}, "https URL"),
         ({"NETSKOPE_APPLIANCE_URL": "https://user:pw@guardrails.example.internal"}, "credentials"),
         ({"NETSKOPE_APPLIANCE_URL": "https://guardrails.example.internal/?a=1"}, "query"),
-        ({"BRIDGE_TOKENS": ""}, "refuses to run without a token"),
+        ({"BRIDGE_TOKENS": ""}, "BRIDGE_ALLOW_UNAUTHENTICATED=true"),
         ({"BRIDGE_TOKENS": "short"}, "at least 32"),
         ({"BRIDGE_UPSTREAM_TIMEOUT_MS": "5"}, "between"),
         ({"BRIDGE_MAX_BODY_BYTES": "abc"}, "integer"),
@@ -231,6 +231,116 @@ def test_tokens_file_is_read(tmp_path):
     path = tmp_path / "tokens"
     path.write_text(f"{TOKEN}\n{SECOND_TOKEN}\n")
     assert len(settings_for(BRIDGE_TOKENS="", BRIDGE_TOKENS_FILE=str(path)).token_digests) == 2
+
+
+# --- optional auth ------------------------------------------------------------------------------------
+
+
+def test_without_tokens_any_caller_is_forwarded_but_no_authorization_header_is():
+    recorder = Recorder()
+    with client_for(recorder, BRIDGE_TOKENS="", BRIDGE_ALLOW_UNAUTHENTICATED="true") as client:
+        assert evaluate(client, token=None).status_code == 200
+        assert evaluate(client, token="anything-at-all").status_code == 200
+    assert len(recorder.requests) == 2
+    assert all("authorization" not in r.headers for r in recorder.requests)
+
+
+def test_tokens_still_enforced_when_set_even_if_unauthenticated_is_allowed():
+    recorder = Recorder()
+    with client_for(recorder, BRIDGE_ALLOW_UNAUTHENTICATED="true") as client:
+        assert evaluate(client, token=None).status_code == 401
+    assert recorder.requests == []
+
+
+# --- startup rules (main.py) --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bridge_env(monkeypatch):
+    for name in ("BRIDGE_TLS_CERT_FILE", "BRIDGE_TLS_KEY_FILE", "BRIDGE_PLAIN_HTTP", "BRIDGE_TOKENS_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NETSKOPE_APPLIANCE_URL", APPLIANCE)
+    monkeypatch.setenv("BRIDGE_TOKENS", TOKEN)
+    return monkeypatch
+
+
+def test_refuses_to_serve_without_tls_or_an_explicit_plain_http(bridge_env, caplog):
+    import main
+
+    assert main.main([]) == 1
+    assert "BRIDGE_PLAIN_HTTP=true" in caplog.text
+
+
+def test_refuses_plain_http_together_with_a_certificate(bridge_env, tmp_path, caplog):
+    import main
+
+    bridge_env.setenv("BRIDGE_PLAIN_HTTP", "true")
+    bridge_env.setenv("BRIDGE_TLS_CERT_FILE", str(tmp_path / "tls.crt"))
+    bridge_env.setenv("BRIDGE_TLS_KEY_FILE", str(tmp_path / "tls.key"))
+    assert main.main([]) == 1
+    assert "both set" in caplog.text
+
+
+def test_refuses_half_a_certificate(bridge_env, tmp_path, caplog):
+    import main
+
+    bridge_env.setenv("BRIDGE_TLS_CERT_FILE", str(tmp_path / "tls.crt"))
+    assert main.main([]) == 1
+    assert "or neither" in caplog.text
+
+
+# --- generate-cert ------------------------------------------------------------------------------------
+
+
+def test_generate_cert_writes_a_usable_pair_and_refuses_to_overwrite(tmp_path, capsys):
+    import main
+
+    out = tmp_path / "tls"
+    assert main.main(["generate-cert", "--hostname", "bridge.example.com", "--ip", "203.0.113.10", "--out-dir", str(out)]) == 0
+    printed = capsys.readouterr().out
+    cert, key = out / "tls.crt", out / "tls.key"
+    assert printed == cert.read_text()
+    assert oct(key.stat().st_mode & 0o777) == "0o600"
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    assert main.main(["generate-cert", "--hostname", "bridge.example.com", "--out-dir", str(out)]) == 1
+
+
+def test_generate_cert_needs_a_name(tmp_path):
+    import main
+
+    assert main.main(["generate-cert", "--out-dir", str(tmp_path / "tls")]) == 1
+
+
+def test_generated_cert_is_trusted_for_its_hostname_only(tmp_path):
+    """The gateway puts the generated certificate in ca_cert; a TLS client must accept it for its name only."""
+    from bridge.certs import generate_self_signed
+
+    cert_pem, key_pem = generate_self_signed(["localhost"], [])
+    (tmp_path / "c.pem").write_bytes(cert_pem)
+    (tmp_path / "k.pem").write_bytes(key_pem)
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(tmp_path / "c.pem", tmp_path / "k.pem")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.socket = server_ctx.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        trust = ssl.create_default_context(cadata=cert_pem.decode())
+        assert httpx.get(f"https://localhost:{port}/", verify=trust).status_code == 204
+        with pytest.raises(httpx.ConnectError):
+            httpx.get(f"https://127.0.0.1:{port}/", verify=trust)
+    finally:
+        server.shutdown()
 
 
 # --- real TLS -----------------------------------------------------------------------------------------

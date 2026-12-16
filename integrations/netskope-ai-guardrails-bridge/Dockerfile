@@ -24,5 +24,5 @@ RUN useradd --create-home --no-log-init --uid 10001 app
 USER app
 
 EXPOSE 8080 8443
-HEALTHCHECK --interval=30s --timeout=5s CMD curl -fsSk "$( [ -n "$BRIDGE_TLS_CERT_FILE" ] && echo https://127.0.0.1:8443 || echo http://127.0.0.1:8080 )/healthz" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s CMD curl -fsSk "$( [ "$BRIDGE_PLAIN_HTTP" = "true" ] && echo http://127.0.0.1:8080 || echo https://127.0.0.1:8443 )/healthz" || exit 1
 CMD ["python", "main.py"]

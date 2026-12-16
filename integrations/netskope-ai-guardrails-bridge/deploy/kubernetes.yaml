@@ -1,5 +1,9 @@
-# Example: run the bridge in the cluster that can reach the appliance, behind your public ingress.
-# Replace the <...> values. The ingress must terminate TLS with a publicly trusted certificate.
+# Example: run the bridge in the cluster that can reach the appliance, behind a public ingress that
+# terminates TLS (so the bridge serves plain HTTP inside the cluster). Replace the <...> values.
+#
+# The ingress host must resolve to a PUBLIC address: that is what lets a gateway with ENFORCE_SSRF=true
+# call it. Either keep BRIDGE_TOKENS, or drop it, set BRIDGE_ALLOW_UNAUTHENTICATED=true and restrict the
+# ingress to your gateway's egress addresses (e.g. nginx.ingress.kubernetes.io/whitelist-source-range).
 apiVersion: v1
 kind: Secret
 metadata:
@@ -39,6 +43,8 @@ spec:
           env:
             - name: NETSKOPE_APPLIANCE_URL
               value: "https://<appliance-private-hostname>"
+            - name: BRIDGE_PLAIN_HTTP
+              value: "true"
             - name: FORWARDED_ALLOW_IPS
               value: "*"
           envFrom:

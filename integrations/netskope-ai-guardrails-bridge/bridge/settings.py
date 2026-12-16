@@ -32,9 +32,14 @@ class Settings:
     upstream_url: str
     ca_source: str
     ca_pem: Optional[str]
+    # Empty when the operator opted out of tokens with BRIDGE_ALLOW_UNAUTHENTICATED=true.
     token_digests: tuple[bytes, ...]
     upstream_timeout_ms: int
     max_body_bytes: int
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.token_digests)
 
     def tls_context(self) -> ssl.SSLContext:
         """Trusts only the configured CA when one is set, else the system roots. Hostname checks stay on."""
@@ -77,8 +82,15 @@ def load_ca(pem: str, path: str) -> tuple[str, Optional[str]]:
     return source, data
 
 
-def load_token_digests(inline: str, path: str) -> tuple[bytes, ...]:
-    """Tokens are separated by commas or newlines, so two can be active during a rotation."""
+def _truthy(raw: str) -> bool:
+    return raw.strip().lower() in ("1", "true", "yes")
+
+
+def load_token_digests(inline: str, path: str, allow_unauthenticated: bool = False) -> tuple[bytes, ...]:
+    """Tokens are separated by commas or newlines, so two can be active during a rotation.
+
+    Without tokens the bridge accepts any caller, so it only starts that way when the operator says so.
+    """
     raw = _read_file(path.strip(), "BRIDGE_TOKENS_FILE") if path.strip() else inline
     digests = []
     for token in raw.replace("\r", "\n").replace(",", "\n").split("\n"):
@@ -88,8 +100,10 @@ def load_token_digests(inline: str, path: str) -> tuple[bytes, ...]:
         if len(token) < MIN_TOKEN_LENGTH:
             raise ConfigError(f"every bridge token must be at least {MIN_TOKEN_LENGTH} characters")
         digests.append(hashlib.sha256(token.encode()).digest())
-    if not digests:
-        raise ConfigError("set BRIDGE_TOKENS or BRIDGE_TOKENS_FILE; the bridge refuses to run without a token")
+    if not digests and not allow_unauthenticated:
+        raise ConfigError(
+            "set BRIDGE_TOKENS or BRIDGE_TOKENS_FILE, or BRIDGE_ALLOW_UNAUTHENTICATED=true to accept any caller"
+        )
     return tuple(digests)
 
 
@@ -114,7 +128,9 @@ def load_settings(getenv: Callable[[str], Optional[str]] = os.environ.get) -> Se
         upstream_url=evaluation_url(env("NETSKOPE_APPLIANCE_URL")),
         ca_source=ca_source,
         ca_pem=ca_pem,
-        token_digests=load_token_digests(env("BRIDGE_TOKENS"), env("BRIDGE_TOKENS_FILE")),
+        token_digests=load_token_digests(
+            env("BRIDGE_TOKENS"), env("BRIDGE_TOKENS_FILE"), _truthy(env("BRIDGE_ALLOW_UNAUTHENTICATED"))
+        ),
         upstream_timeout_ms=_bounded_int(
             env("BRIDGE_UPSTREAM_TIMEOUT_MS"),
             "BRIDGE_UPSTREAM_TIMEOUT_MS",

@@ -1,0 +1,2 @@
+# Only for `python main.py generate-cert`, run once on an operator's machine. Not in the image.
+cryptography>=42,<47

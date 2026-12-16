@@ -1,7 +1,8 @@
 """Authenticated pass-through to a private Netskope AI Guardrails On Demand appliance.
 
-One route, ``POST /api/v2/aiguardrails/evaluation``, forwarded unchanged. The
-caller must present a bridge token; the token never reaches the appliance.
+One route, ``POST /api/v2/aiguardrails/evaluation``, forwarded unchanged. When
+bridge tokens are configured the caller must present one; no Authorization
+header ever reaches the appliance.
 Netskope's status and body come back as they are, so the gateway's native
 Netskope plugin cannot tell the bridge from a direct connection.
 
@@ -127,7 +128,7 @@ def create_app(settings: Settings, transport: Optional[httpx.AsyncBaseTransport]
         return response
 
     async def _forward(request: Request) -> tuple[Response, Optional[int]]:
-        if not _authorized(request.headers.get("authorization", ""), settings.token_digests):
+        if settings.auth_enabled and not _authorized(request.headers.get("authorization", ""), settings.token_digests):
             client_host = request.client.host if request.client else "-"
             log.warning("rejected a request without a valid bridge token from %s", client_host)
             return _error(401, "unauthorized", {"WWW-Authenticate": 'Bearer realm="netskope-ai-guardrails-bridge"'}), None
