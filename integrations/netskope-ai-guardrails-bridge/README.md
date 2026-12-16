@@ -123,5 +123,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 The TLS tests run a real HTTPS server (they need `openssl` for the appliance stand-in).
 
-**Status:** unit and TLS tests pass. Not yet tested end to end against a live appliance or through a gateway.
-The gateway's bridge token field is not released yet.
+**Status:** unit and TLS tests pass. Tested against a live appliance (Netskope VPE 3.0.65 in AWS, Netskope's
+standalone template) through a bridge on a public IP, tokens off and firewalled to the caller: verdicts match
+direct calls, and the gateway's native plugin (`ENFORCE_SSRF=true`) passes a clean prompt and blocks a
+Weapons prompt through the bridge while a direct call to the appliance's private address is blocked by the
+SSRF guard. Not yet tested through a full gateway deployment with a guardrail config on a control plane.
+The gateway's bridge token field is not released yet, so token-authenticated use needs that release.
