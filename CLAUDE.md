@@ -21,7 +21,8 @@ tfy-custom-guardrails/
     ├── nemo/                                    NVIDIA NeMo Guardrails (example: LLM-judged)
     ├── guardrails-ai/                           Guardrails AI Hub validators (example: heuristic)
     ├── bigeye/                                  Bigeye Access Decision API (example: SaaS validate, MCP tool pre-invoke)
-    └── lasso-security/                          Lasso Security API v3 (example: SaaS validate + mutate)
+    ├── lasso-security/                          Lasso Security API v3 (example: SaaS validate + mutate)
+    └── netskope-ai-guardrails-bridge/           Pass-through to a private Netskope appliance (not a custom guardrail)
 ```
 
 ## The custom-guardrail HTTP contract (MEMORIZE)
@@ -155,6 +156,20 @@ Vendor gotchas:
 - **Host allowlist**: `BIGEYE_ALLOWED_HOSTS` (default `*.bigeye.com`), because the wrapper forwards the caller's key to `bigeye_url`.
 - **Never 429 or 503**: the gateway retries those, so Bigeye errors become 502 or 504.
 - **Policy mode** (`evaluate_policy: true`): Bigeye decides from policies only.
+
+### Netskope AI Guardrails bridge (`integrations/netskope-ai-guardrails-bridge/`)
+
+**Not a custom guardrail.** The gateway has a native Netskope AI Guardrails integration that already speaks Netskope's API. The bridge is only a connection: it forwards `POST /api/v2/aiguardrails/evaluation` to a private AI Guardrails On Demand appliance unchanged and returns Netskope's status and body unchanged. Use it when the gateway cannot call the appliance directly: TrueFoundry SaaS gateways, and self-hosted gateways with `ENFORCE_SSRF=true` (which block private addresses).
+
+- **Endpoints**: `GET /healthz`, `POST /api/v2/aiguardrails/evaluation`
+- **HTTPS by default** (8443, mounted cert; `python main.py generate-cert` for a self-signed pair). Plain HTTP only with `BRIDGE_PLAIN_HTTP=true` behind a TLS-terminating LB.
+- **Tokens optional**: `BRIDGE_TOKENS` (bearer, constant-time, rotation) or `BRIDGE_ALLOW_UNAUTHENTICATED=true` with the endpoint firewalled to the gateway's egress.
+- **Tests**: 42 pytest, including real TLS (trusted CA, untrusted, hostname mismatch). Verified against a live appliance through a public bridge, with the gateway plugin under `ENFORCE_SSRF=true`.
+
+Gotchas:
+- **HTTPS alone does not pass `ENFORCE_SSRF`**: the guard checks the resolved IP, so the bridge needs a public address (internet-facing LB, ingress, or public IP).
+- **SaaS gateways need a token**: their egress IPs are shared across tenants, so an IP allowlist is not enough.
+- **Appliance CA**: Netskope's standalone AWS template stores it in SSM at `/<stack>/guardrails-cert`.
 
 ## Reusable skill
 
